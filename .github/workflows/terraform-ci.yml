@@ -193,6 +193,13 @@ jobs:
         run: |
           pip install anthropic requests
 
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.7.0"
+
+      - name: Terraform Init (needed for validate retry)
+        run: terraform init -input=false -backend=false
+
       - name: Create Terraform Failure Report
         run: |
           mkdir -p target/surefire-reports
