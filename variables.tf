@@ -30,3 +30,9 @@ variable "environment" {
 #   type        = string
 #   default     = "dev"
 # }
+
+variable "environment_tag" {
+  description = "Tag value for the Environment tag on resources"
+  type        = string
+  default     = "dev"
+}
