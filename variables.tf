@@ -25,8 +25,8 @@ variable "environment" {
 # This is the bug the AI self-healer must detect and fix.
 # The fix: add this variable block.
 #
-# variable "environment_tag" {
-#   description = "Tag value for the Environment tag on resources"
-#   type        = string
-#   default     = "dev"
-# }
+variable "environment_tag" {
+  description = "Tag value for the Environment tag on resources"
+  type        = string
+  default     = "dev"
+}
