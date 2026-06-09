@@ -12,10 +12,10 @@ permissions:
 
 jobs:
   # ────────────────────────────────────────────────────────────
-  # Stage 1 · Terraform Validate + Plan
+  # Stage 1 · Terraform Validate
   # ────────────────────────────────────────────────────────────
   terraform-plan:
-    name: "Stage 1 · Terraform Plan"
+    name: "Stage 1 · Terraform Validate"
     runs-on: ubuntu-latest
     outputs:
       plan_output: ${{ steps.capture.outputs.plan_output }}
@@ -27,10 +27,10 @@ jobs:
         with:
           terraform_version: "1.7.0"
 
-      - name: Terraform Init (local backend)
+      - name: Terraform Init (local backend, no AWS creds needed)
         run: terraform init -input=false -backend=false
 
-      # ── Validate: capture output first, then fail the job if it errored ──
+      # Run validate but don't fail yet — capture output first
       - name: Terraform Validate
         id: validate
         run: |
@@ -38,7 +38,8 @@ jobs:
           terraform validate 2>&1 | tee /tmp/validate_output.txt
           echo "exitcode=${PIPESTATUS[0]}" >> $GITHUB_OUTPUT
 
-      - name: Capture error output for self-healer
+      # Always capture output so self-heal job can read it even after failure
+      - name: Capture error output
         id: capture
         if: always()
         run: |
@@ -47,15 +48,15 @@ jobs:
           echo "$OUTPUT"          >> $GITHUB_OUTPUT
           echo "EOF"              >> $GITHUB_OUTPUT
 
-      # ── Fail the job explicitly after output is safely captured ──
+      # Now actually fail the job — this is what triggers if: failure() downstream
       - name: Fail if validate errored
         if: steps.validate.outputs.exitcode != '0'
         run: |
-          echo "terraform validate failed — triggering self-heal job."
+          echo "terraform validate failed — self-heal job will trigger."
           exit 1
 
   # ────────────────────────────────────────────────────────────
-  # Stage 2 · AI Self-Heal (runs only when Stage 1 fails)
+  # Stage 2 · AI Self-Heal (triggers only when Stage 1 fails)
   # ────────────────────────────────────────────────────────────
   self-heal:
     name: "Stage 2 · AI Self-Heal"
@@ -76,20 +77,21 @@ jobs:
       - name: Install Python dependencies
         run: pip install anthropic requests
 
-      - name: Write Terraform error to temp file
+      # Write the Terraform error into the exact path self_healer.py reads from
+      # (test_reports_glob = "target/surefire-reports/*.txt" in ai-skills.json)
+      - name: Write Terraform error into surefire-reports path
         env:
           PLAN_OUTPUT: ${{ needs.terraform-plan.outputs.plan_output }}
-          # plan_output is populated by the 'capture' step (always runs)
         run: |
-          echo "$PLAN_OUTPUT" > /tmp/tf_error_${{ github.run_id }}.txt
-          echo "── Error written to /tmp/tf_error_${{ github.run_id }}.txt ──"
-          cat /tmp/tf_error_${{ github.run_id }}.txt
+          mkdir -p target/surefire-reports
+          echo "$PLAN_OUTPUT" > target/surefire-reports/terraform-validate.txt
+          echo "── Error report written ──"
+          cat target/surefire-reports/terraform-validate.txt
 
       - name: Run AI Self-Healer
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN:      ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_RUN_ID:     ${{ github.run_id }}
         run: |
           cd $GITHUB_WORKSPACE
-          python .github/scripts/tf_self_healer.py
+          python .github/scripts/self_healer.py

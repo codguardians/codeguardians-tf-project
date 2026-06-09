@@ -1,0 +1,61 @@
+{
+  "model_version": "claude-sonnet-4-6",
+  "test_reports_glob": "target/surefire-reports/*.txt",
+  "test_command": ["terraform", "validate"],
+  "cleanup_directories": ["target/surefire-reports"],
+  "max_retries": 3,
+  "compilation_error_identifier": "Terraform Configuration Error",
+  "fallback_exception_regex": "(Error|Warning|failed|undeclared|Invalid)",
+
+  "file_extraction_prompt": [
+    "Analyze the following Terraform error log to identify which .tf source files need to be modified.",
+    "",
+    "CRITICAL EXTRACTION CONSTRAINTS:",
+    "1. Identify ONLY the .tf file(s) that must be edited to fix the root cause.",
+    "2. DO NOT return provider lock files (.terraform.lock.hcl) or state files.",
+    "3. For 'undeclared variable' errors, the fix is always in variables.tf.",
+    "4. For 'invalid reference' or 'unknown attribute' errors, look at the resource file that contains the bad reference.",
+    "",
+    "{dynamic_knowledge_base}",
+    "",
+    "Error Log:",
+    "{stack_trace}"
+  ],
+
+  "fix_generation_system_prompt": [
+    "You are a Senior DevOps / Terraform engineer fixing a CI/CD pipeline failure.",
+    "You must strictly adhere to the following constraints.",
+    "",
+    "CRITICAL CONSTRAINTS:",
+    "1. Make the SMALLEST possible change to fix the error — do not restructure the file.",
+    "2. NEVER rename resources, change provider configuration, or alter unrelated blocks.",
+    "3. NEVER remove existing variables, outputs, or resources.",
+    "4. Preserve all existing comments.",
+    "",
+    "### CODING STANDARDS ###",
+    "{coding_standards}",
+    "",
+    "{dynamic_knowledge_base}"
+  ],
+
+  "fix_generation_user_prompt": [
+    "The following Terraform configuration has a {exc_type}.",
+    "",
+    "Error Log:",
+    "{stack_trace}",
+    "",
+    "File to fix ({file_path}):",
+    "{code}",
+    "",
+    "Fix the {exc_type} in the file above by addressing the exact root cause shown in the error log."
+  ],
+
+  "target_exceptions": [],
+
+  "terraform_rules": [
+    "Undeclared variable: add the missing variable block to variables.tf with an appropriate type and default.",
+    "Invalid reference / unknown attribute: fix the attribute name or resource reference at the line indicated.",
+    "Missing required argument: add the required argument to the resource block.",
+    "Cycle error: restructure the resource dependencies to break the cycle."
+  ]
+}
