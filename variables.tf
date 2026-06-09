@@ -21,12 +21,9 @@ variable "environment" {
   }
 }
 
-# NOTE: var.environment_tag is intentionally NOT declared here.
-# This is the bug the AI self-healer must detect and fix.
-# The fix: add this variable block.
-#
-# variable "environment_tag" {
-#   description = "Tag value for the Environment tag on resources"
-#   type        = string
-#   default     = "dev"
-# }
+variable "environment_tag   " {
+  description = "Deployment environment (dev, staging, prod)"
+  type        = string
+  default     = "dev"
+  
+}
