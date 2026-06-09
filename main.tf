@@ -1,7 +1,3 @@
-# main.tf — Demo: AI Self-Healing Terraform Pipeline
-# This file intentionally contains a bug that will cause `terraform plan` to fail.
-# The self-healer will detect it, fix it, and raise a PR automatically.
-
 terraform {
   required_version = ">= 1.7.0"
 
@@ -17,11 +13,6 @@ provider "aws" {
   region = var.aws_region
 }
 
-# ──────────────────────────────────────────────────────────────
-# S3 Bucket — intentional bug: referencing a variable that does
-# not exist yet (var.environment_tag is not declared in variables.tf).
-# This will cause: Error: Reference to undeclared input variable
-# ──────────────────────────────────────────────────────────────
 resource "aws_s3_bucket" "demo_bucket" {
   bucket = "${var.project_name}-${var.environment}-demo-bucket"
 
