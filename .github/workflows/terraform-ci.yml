@@ -1,4 +1,4 @@
-name: Terraform CI
+name: Terraform CI — AI Self-Healing Demo
 
 on:
   push:
@@ -12,15 +12,16 @@ permissions:
   pull-requests: write
 
 jobs:
-  # ────────────────────────────────────────────────────────────
+
+  # ─────────────────────────────────────────────
   # Stage 1 · Terraform Validate
-  # ────────────────────────────────────────────────────────────
+  # ─────────────────────────────────────────────
   terraform-validate:
-    name: "Stage 1 · Terraform Validate"
+    name: "Stage 1 · Validate"
     runs-on: ubuntu-latest
 
     outputs:
-      validation_output: ${{ steps.capture.outputs.validation_output }}
+      validate_output: ${{ steps.capture.outputs.validate_output }}
 
     steps:
       - uses: actions/checkout@v4
@@ -36,28 +37,28 @@ jobs:
         id: validate
         run: |
           set +e
-          terraform validate 2>&1 | tee /tmp/validate_output.txt
+          terraform validate 2>&1 | tee /tmp/validate.txt
           echo "exitcode=${PIPESTATUS[0]}" >> $GITHUB_OUTPUT
 
-      - name: Capture validation output
+      - name: Capture Validate Output
         id: capture
         if: always()
         run: |
-          OUTPUT=$(tail -80 /tmp/validate_output.txt)
-
-          echo "validation_output<<EOF" >> $GITHUB_OUTPUT
+          OUTPUT=$(tail -80 /tmp/validate.txt)
+          echo "validate_output<<EOF" >> $GITHUB_OUTPUT
           echo "$OUTPUT" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
 
-      - name: Fail if validation failed
+      - name: Fail if validate failed
         if: steps.validate.outputs.exitcode != '0'
         run: exit 1
 
-  # ────────────────────────────────────────────────────────────
+
+  # ─────────────────────────────────────────────
   # Stage 2 · Terraform Plan
-  # ────────────────────────────────────────────────────────────
+  # ─────────────────────────────────────────────
   terraform-plan:
-    name: "Stage 2 · Terraform Plan"
+    name: "Stage 2 · Plan"
     runs-on: ubuntu-latest
     needs: terraform-validate
 
@@ -71,34 +72,26 @@ jobs:
         with:
           terraform_version: "1.7.0"
 
-      - name: Configure AWS Credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: "arn:aws:iam::160071257600:role/CICD-codguardians"
-          role-session-name: GitHubActions-Backend-${{ github.run_id }}
-          aws-region: "us-east-1"
-
       - name: Terraform Init
-        run: terraform init -input=false
+        run: terraform init -input=false -backend=false
 
       - name: Terraform Plan
         id: plan
         run: |
           set +e
-          terraform plan -out=tfplan 2>&1 | tee /tmp/plan_output.txt
+          terraform plan -out=tfplan 2>&1 | tee /tmp/plan.txt
           echo "exitcode=${PIPESTATUS[0]}" >> $GITHUB_OUTPUT
 
-      - name: Capture plan output
+      - name: Capture Plan Output
         id: capture
         if: always()
         run: |
-          OUTPUT=$(tail -80 /tmp/plan_output.txt)
-
+          OUTPUT=$(tail -80 /tmp/plan.txt)
           echo "plan_output<<EOF" >> $GITHUB_OUTPUT
           echo "$OUTPUT" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
 
-      - name: Upload Terraform Plan
+      - name: Upload Plan Artifact
         if: steps.plan.outputs.exitcode == '0'
         uses: actions/upload-artifact@v4
         with:
@@ -109,13 +102,53 @@ jobs:
         if: steps.plan.outputs.exitcode != '0'
         run: exit 1
 
-  # ────────────────────────────────────────────────────────────
-  # Stage 3 · Terraform Apply
-  # ────────────────────────────────────────────────────────────
-  terraform-apply:
-    name: "Stage 3 · Terraform Apply"
+
+  # ─────────────────────────────────────────────
+  # Stage 3 · Security / Compliance Scan
+  # ─────────────────────────────────────────────
+  terraform-compliance:
+    name: "Stage 3 · Compliance (Checkov)"
     runs-on: ubuntu-latest
     needs: terraform-plan
+
+    outputs:
+      compliance_output: ${{ steps.capture.outputs.compliance_output }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Checkov
+        id: checkov
+        run: |
+          set +e
+          docker run --rm \
+            -v ${{ github.workspace }}:/tf \
+            bridgecrew/checkov \
+            -d /tf 2>&1 | tee /tmp/checkov.txt
+
+          echo "exitcode=${PIPESTATUS[0]}" >> $GITHUB_OUTPUT
+
+      - name: Capture Compliance Output
+        id: capture
+        if: always()
+        run: |
+          OUTPUT=$(tail -80 /tmp/checkov.txt)
+          echo "compliance_output<<EOF" >> $GITHUB_OUTPUT
+          echo "$OUTPUT" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Fail if compliance failed
+        if: steps.checkov.outputs.exitcode != '0'
+        run: exit 1
+
+
+  # ─────────────────────────────────────────────
+  # Stage 4 · Terraform Apply (AWS OIDC)
+  # ─────────────────────────────────────────────
+  terraform-apply:
+    name: "Stage 4 · Apply"
+    runs-on: ubuntu-latest
+    needs: terraform-compliance
     if: github.event_name == 'push'
 
     outputs:
@@ -131,14 +164,13 @@ jobs:
       - name: Configure AWS Credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: "arn:aws:iam::160071257600:role/CICD-codguardians"
-          role-session-name: GitHubActions-Backend-${{ github.run_id }}
-          aws-region: "us-east-1"
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
 
       - name: Terraform Init
         run: terraform init -input=false
 
-      - name: Download Terraform Plan
+      - name: Download Plan
         uses: actions/download-artifact@v4
         with:
           name: tfplan
@@ -147,15 +179,14 @@ jobs:
         id: apply
         run: |
           set +e
-          terraform apply -auto-approve tfplan 2>&1 | tee /tmp/apply_output.txt
+          terraform apply -auto-approve tfplan 2>&1 | tee /tmp/apply.txt
           echo "exitcode=${PIPESTATUS[0]}" >> $GITHUB_OUTPUT
 
-      - name: Capture apply output
+      - name: Capture Apply Output
         id: capture
         if: always()
         run: |
-          OUTPUT=$(tail -80 /tmp/apply_output.txt)
-
+          OUTPUT=$(tail -80 /tmp/apply.txt)
           echo "apply_output<<EOF" >> $GITHUB_OUTPUT
           echo "$OUTPUT" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
@@ -164,17 +195,18 @@ jobs:
         if: steps.apply.outputs.exitcode != '0'
         run: exit 1
 
-  # ────────────────────────────────────────────────────────────
-  # Stage 4 · AI Self-Heal
-  # Runs when ANY previous stage fails
-  # ────────────────────────────────────────────────────────────
+
+  # ─────────────────────────────────────────────
+  # Stage 5 · AI Self-Healing Engine
+  # ─────────────────────────────────────────────
   self-heal:
-    name: "Stage 4 · AI Self-Heal"
+    name: "Stage 5 · AI Self-Heal"
     runs-on: ubuntu-latest
 
     needs:
       - terraform-validate
       - terraform-plan
+      - terraform-compliance
       - terraform-apply
 
     if: failure()
@@ -189,41 +221,34 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Python dependencies
-        run: |
-          pip install anthropic requests
+      - name: Install dependencies
+        run: pip install anthropic requests
 
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: "1.7.0"
-
-      - name: Terraform Init (needed for validate retry)
-        run: terraform init -input=false -backend=false
-
-      - name: Create Terraform Failure Report
+      - name: Build Failure Report
         run: |
           mkdir -p target/surefire-reports
 
-          cat <<EOF > target/surefire-reports/terraform-report.txt
+          cat <<EOF > target/surefire-reports/failure-report.txt
 
-          ===== TERRAFORM VALIDATE =====
-          ${{ needs.terraform-validate.outputs.validation_output }}
+          ===== VALIDATE =====
+          ${{ needs.terraform-validate.outputs.validate_output }}
 
-          ===== TERRAFORM PLAN =====
+          ===== PLAN =====
           ${{ needs.terraform-plan.outputs.plan_output }}
 
-          ===== TERRAFORM APPLY =====
+          ===== COMPLIANCE =====
+          ${{ needs.terraform-compliance.outputs.compliance_output }}
+
+          ===== APPLY =====
           ${{ needs.terraform-apply.outputs.apply_output }}
 
           EOF
 
-          echo "── Generated Failure Report ──"
-          cat target/surefire-reports/terraform-report.txt
+          cat target/surefire-reports/failure-report.txt
 
       - name: Run AI Self-Healer
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cd $GITHUB_WORKSPACE
           python .github/scripts/self_healer.py
