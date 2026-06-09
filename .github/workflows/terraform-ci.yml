@@ -74,6 +74,13 @@ jobs:
         with:
           python-version: "3.11"
 
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.7.0"
+
+      - name: Terraform Init (needed for validate retry)
+        run: terraform init -input=false -backend=false
+
       - name: Install Python dependencies
         run: pip install anthropic requests
 
