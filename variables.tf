@@ -21,7 +21,7 @@ variable "environment" {
   }
 }
 
-variable "environment_tag   " {
+variable "environment_tag" {
   description = "Deployment environment (dev, staging, prod)"
   type        = string
   default     = "dev"
