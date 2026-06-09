@@ -75,6 +75,13 @@ jobs:
       - name: Terraform Init
         run: terraform init -input=false -backend=false
 
+      - name: Configure AWS Credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: "arn:aws:iam::160071257600:role/CICD-codguardians"
+          role-session-name: GitHubActions-Backend-${{ github.run_id }}
+          aws-region: "us-east-1"
+
       - name: Terraform Plan
         id: plan
         run: |
@@ -143,7 +150,7 @@ jobs:
 
 
   # ─────────────────────────────────────────────
-  # Stage 4 · Terraform Apply (AWS OIDC)
+  # Stage 4 · Terraform Apply 
   # ─────────────────────────────────────────────
   terraform-apply:
     name: "Stage 4 · Apply"
@@ -161,11 +168,13 @@ jobs:
         with:
           terraform_version: "1.7.0"
 
+
       - name: Configure AWS Credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: us-east-1
+          role-to-assume: "arn:aws:iam::160071257600:role/CICD-codguardians"
+          role-session-name: GitHubActions-Backend-${{ github.run_id }}
+          aws-region: "us-east-1"
 
       - name: Terraform Init
         run: terraform init -input=false
@@ -223,6 +232,13 @@ jobs:
 
       - name: Install dependencies
         run: pip install anthropic requests
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.7.0"
+
+      - name: Terraform Init (needed for validate retry)
+        run: terraform init -input=false -backend=false
 
       - name: Build Failure Report
         run: |
