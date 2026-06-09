@@ -16,7 +16,7 @@ variable "environment" {
   default     = "dev"
 
   validation {
-    condition     = contains(["dev", "staging", "prod"], var.environment)
+    condition     = contains(["dev", "staging", "prod", "qa"], var.environment)
     error_message = "environment must be one of: dev, staging, prod."
   }
 }
