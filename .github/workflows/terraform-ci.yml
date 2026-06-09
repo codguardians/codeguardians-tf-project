@@ -1,0 +1,98 @@
+name: Terraform CI — AI Self-Healing Demo
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  # ────────────────────────────────────────────────────────────
+  # Stage 1 · Terraform Validate + Plan
+  # ────────────────────────────────────────────────────────────
+  terraform-plan:
+    name: "Stage 1 · Terraform Plan"
+    runs-on: ubuntu-latest
+    outputs:
+      plan_exitcode: ${{ steps.plan.outputs.exitcode }}
+      plan_output:   ${{ steps.plan.outputs.plan_output }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.7.0"
+
+      # ── Terraform Init with a dummy backend so we don't need real AWS creds ──
+      - name: Terraform Init (local backend)
+        run: terraform init -input=false -backend=false
+
+      # ── Validate — catches undeclared variables, syntax errors, etc. ──
+      - name: Terraform Validate
+        id: validate
+        run: terraform validate 2>&1 | tee /tmp/validate_output.txt
+        continue-on-error: true     # let the next step capture the output
+
+      # ── Plan (skipped if validate already failed, but kept for completeness) ──
+      - name: Terraform Plan
+        id: plan
+        run: |
+          set +e
+          terraform plan -input=false 2>&1 | tee /tmp/plan_output.txt
+          EXITCODE=$?
+
+          # exitcode 2 = changes present (success), 1 = real error
+          echo "exitcode=$EXITCODE" >> $GITHUB_OUTPUT
+
+          # Combine validate + plan output for the healer
+          COMBINED=$(cat /tmp/validate_output.txt /tmp/plan_output.txt | tail -80)
+          echo "plan_output<<EOF" >> $GITHUB_OUTPUT
+          echo "$COMBINED"        >> $GITHUB_OUTPUT
+          echo "EOF"              >> $GITHUB_OUTPUT
+
+          # Fail the job only on real errors (not exitcode 2)
+          if [ $EXITCODE -eq 1 ]; then exit 1; fi
+
+  # ────────────────────────────────────────────────────────────
+  # Stage 2 · AI Self-Heal (runs only when Stage 1 fails)
+  # ────────────────────────────────────────────────────────────
+  self-heal:
+    name: "Stage 2 · AI Self-Heal"
+    runs-on: ubuntu-latest
+    needs: terraform-plan
+    if: failure()
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: pip install anthropic requests
+
+      - name: Write Terraform error to temp file
+        env:
+          PLAN_OUTPUT: ${{ needs.terraform-plan.outputs.plan_output }}
+        run: |
+          echo "$PLAN_OUTPUT" > /tmp/tf_error_${{ github.run_id }}.txt
+          echo "── Error written to /tmp/tf_error_${{ github.run_id }}.txt ──"
+          cat /tmp/tf_error_${{ github.run_id }}.txt
+
+      - name: Run AI Self-Healer
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN:      ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_RUN_ID:     ${{ github.run_id }}
+        run: |
+          cd $GITHUB_WORKSPACE
+          python .github/scripts/tf_self_healer.py
