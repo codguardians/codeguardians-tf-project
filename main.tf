@@ -27,7 +27,7 @@ resource "aws_s3_bucket" "demo_bucket" {
 
   tags = {
     Name        = "${var.project_name}-demo"
-    Environment = var.environment_tag   # <-- BUG: var.environment_tag is not declared
+    Environment = var.environment_tag   
     ManagedBy   = "Terraform"
     Project     = var.project_name
   }

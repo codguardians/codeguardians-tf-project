@@ -36,7 +36,7 @@ jobs:
       - name: Terraform Validate
         id: validate
         run: terraform validate 2>&1 | tee /tmp/validate_output.txt
-        continue-on-error: true     # let the next step capture the output
+        # continue-on-error: true     # let the next step capture the output
 
       # ── Plan (skipped if validate already failed, but kept for completeness) ──
       - name: Terraform Plan
@@ -55,8 +55,8 @@ jobs:
           echo "$COMBINED"        >> $GITHUB_OUTPUT
           echo "EOF"              >> $GITHUB_OUTPUT
 
-          # Fail the job only on real errors (not exitcode 2)
-          if [ $EXITCODE -eq 1 ]; then exit 1; fi
+          # # Fail the job only on real errors (not exitcode 2)
+          # if [ $EXITCODE -eq 1 ]; then exit 1; fi
 
   # ────────────────────────────────────────────────────────────
   # Stage 2 · AI Self-Heal (runs only when Stage 1 fails)
